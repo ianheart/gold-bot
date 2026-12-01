@@ -14,8 +14,8 @@ def send(msg):
     with urllib.request.urlopen(req, timeout=20) as r:
         print("Sent:", r.status)
 
-def get_gold():
-    url = "https://query1.finance.yahoo.com/v8/finance/chart/XAUUSD=X?range=1d&interval=15m"
+def get_closes(symbol):
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?range=1d&interval=15m"
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
     with urllib.request.urlopen(req, timeout=20) as r:
         j = json.loads(r.read().decode())
@@ -24,9 +24,13 @@ def get_gold():
 
 print("Bot starting...")
 try:
-    closes = get_gold()
+    # Try GC=F first, then XAUUSD=X as backup
+    try:
+        closes = get_closes("GC=F")
+    except Exception:
+        closes = get_closes("XAUUSD=X")
+
     last = closes[-1]
-    # RSI 14
     gains = 0
     losses = 0
     for i in range(-14, 0):
@@ -39,7 +43,6 @@ try:
     avg_loss = losses / 14
     rsi = 100 if avg_loss == 0 else 100 - (100 / (1 + (avg_gain / avg_loss)))
     time_now = datetime.now().strftime('%H:%M')
-
     print(f"GOLD: {last:.2f} RSI: {rsi:.1f}")
 
     if rsi < 30:
@@ -47,7 +50,6 @@ try:
     elif rsi > 70:
         send(f"🔴 SELL GOLD\nPrice: {last:.2f}\nRSI: {rsi:.1f} (Overbought)\nTime: {time_now}")
     else:
-        # THIS IS THE FIX - always send status
         send(f"📊 GOLD CHECK - Alive ✅\nPrice: {last:.2f}\nRSI: {rsi:.1f} (No trade, waiting)\nTime: {time_now}")
 
 except Exception as e:
