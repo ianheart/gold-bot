@@ -55,4 +55,27 @@ try:
     time_now = datetime.now().strftime('%H:%M UTC')
     print(f"Spot: {live:.2f} RSI: {rsi:.1f} TrendUp: {trend_up}")
     if rsi < 30 and trend_up:
-        send(f"🟢 BUY GOLD - CONFIRMED\nPrice: {live:.2f}\nRSI: {rsi:.1f
+        msg = f"""🟢 BUY GOLD - CONFIRMED
+Price: {live:.2f}
+RSI: {rsi:.1f} + Trend UP
+Time: {time_now}
+SL: {live-15:.2f} TP: {live+30:.2f}"""
+        send(msg)
+    elif rsi > 70 and not trend_up:
+        msg = f"""🔴 SELL GOLD - CONFIRMED
+Price: {live:.2f}
+RSI: {rsi:.1f} + Trend DOWN
+Time: {time_now}
+SL: {live+15:.2f} TP: {live-30:.2f}"""
+        send(msg)
+    else:
+        msg = f"""📊 GOLD CHECK - Alive ✅
+Price: {live:.2f}
+RSI Daily: {rsi:.1f} Trend Up: {trend_up}
+No confirmed trade - waiting
+Time: {time_now}"""
+        send(msg)
+except Exception as e:
+    print(f"Error: {e}")
+    send(f"Bot error: {e}")
+print("Bot finished")
