@@ -1,53 +1,57 @@
-import os, requests
-import yfinance as yf
+import os
+import json
+import urllib.request
+import urllib.parse
+from datetime import datetime
 
-TOKEN = os.getenv("TELEGRAM_TOKEN")
-CHAT_ID = os.getenv("TELEGRAM_CHAT_ID")
+TOKEN = (os.environ.get("TELEGRAM_TOKEN") or "").strip()
+CHAT_ID = (os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
 
-PAIRS = {
-    "XAUUSD": "GC=F",
-    "USDJPY": "USDJPY=X",
-    "BTC": "BTC-USD",
-    "EUR/USD": "EURUSD=X"
-}
+def send(msg):
+    url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
+    data = urllib.parse.urlencode({"chat_id": CHAT_ID, "text": msg}).encode()
+    req = urllib.request.Request(url, data=data)
+    with urllib.request.urlopen(req, timeout=20) as r:
+        print("Sent:", r.status)
 
-def get_new_signal(symbol):
-    df = yf.download(symbol, period="5d", interval="15m", progress=False)
-    if df.empty or len(df) < 30:
-        return None
-    close = df['Close'].flatten()
-    ema9 = close.ewm(span=9).mean()
-    ema21 = close.ewm(span=21).mean()
-    delta = close.diff()
-    gain = delta.where(delta > 0, 0).rolling(14).mean().iloc[-1]
-    loss = -delta.where(delta < 0, 0).rolling(14).mean().iloc[-1]
-    rsi = 100 - (100 / (1 + gain / loss)) if loss != 0 else 50
-    price = float(close.iloc[-1])
+def get_gold():
+    url = "https://query1.finance.yahoo.com/v8/finance/chart/XAUUSD=X?range=1d&interval=15m"
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        j = json.loads(r.read().decode())
+    closes = [c for c in j["chart"]["result"][0]["indicators"]["quote"][0]["close"] if c is not None]
+    return closes
 
-    prev_bull = ema9.iloc[-2] < ema21.iloc[-2] and ema9.iloc[-1] > ema21.iloc[-1]
-    prev_bear = ema9.iloc[-2] > ema21.iloc[-2] and ema9.iloc[-1] < ema21.iloc[-1]
+print("Bot starting...")
+try:
+    closes = get_gold()
+    last = closes[-1]
+    # RSI 14
+    gains = 0
+    losses = 0
+    for i in range(-14, 0):
+        diff = closes[i] - closes[i-1]
+        if diff > 0:
+            gains += diff
+        else:
+            losses += -diff
+    avg_gain = gains / 14
+    avg_loss = losses / 14
+    rsi = 100 if avg_loss == 0 else 100 - (100 / (1 + (avg_gain / avg_loss)))
+    time_now = datetime.now().strftime('%H:%M')
 
-    if prev_bull:
-        return f"🟢 NEW BUY (15M)\nEntry: {price:.2f}\nRSI: {rsi:.1f}\nSL: {price*0.997:.2f}\nTP1: {price*1.003:.2f}\nTP2: {price*1.006:.2f}\nTP3: {price*1.010:.2f}\nTP4: {price*1.015:.2f}"
-    if prev_bear:
-        return f"🔴 NEW SELL (15M)\nEntry: {price:.2f}\nRSI: {rsi:.1f}\nSL: {price*1.003:.2f}\nTP1: {price*0.997:.2f}\nTP2: {price*0.994:.2f}\nTP3: {price*0.990:.2f}\nTP4: {price*0.985:.2f}"
-    return None
+    print(f"GOLD: {last:.2f} RSI: {rsi:.1f}")
 
-new_signals = []
-for name, sym in PAIRS.items():
-    try:
-        s = get_new_signal(sym)
-        if s:
-            new_signals.append(f"--- {name} ---\n{s}")
-    except Exception as e:
-        print(f"{name} error: {e}")
+    if rsi < 30:
+        send(f"🟢 BUY GOLD\nPrice: {last:.2f}\nRSI: {rsi:.1f} (Oversold)\nTime: {time_now}")
+    elif rsi > 70:
+        send(f"🔴 SELL GOLD\nPrice: {last:.2f}\nRSI: {rsi:.1f} (Overbought)\nTime: {time_now}")
+    else:
+        # THIS IS THE FIX - always send status
+        send(f"📊 GOLD CHECK - Alive ✅\nPrice: {last:.2f}\nRSI: {rsi:.1f} (No trade, waiting)\nTime: {time_now}")
 
-if new_signals:
-    msg = "🚨 NEW SIGNAL (15M Crossover)\n\n" + "\n\n".join(new_signals)
-    requests.post(f"https://api.telegram.org/bot{TOKEN}/sendMessage",
-        json={"chat_id": CHAT_ID, "text": msg})
-    print("Sent new signals")
-else:
-    print("No new signal - staying quiet")
+except Exception as e:
+    print(f"Error: {e}")
+    send(f"⚠️ Bot error: {e}")
 
-send_telegram(f"📊 Checked GOLD - Price: {last} - No trade yet, waiting for setup")
+print("Bot finished")
