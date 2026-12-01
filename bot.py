@@ -49,3 +49,5 @@ if new_signals:
     print("Sent new signals")
 else:
     print("No new signal - staying quiet")
+
+send_telegram(f"📊 Checked GOLD - Price: {last} - No trade yet, waiting for setup")
